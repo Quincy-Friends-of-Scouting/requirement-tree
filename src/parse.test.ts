@@ -412,6 +412,61 @@ check('empty and whitespace input produce no requirements', () => {
   assert.deepEqual(parseRequirements('   \n\n  '), [])
 })
 
+// -------------------------------------------------------------- rough lists ---
+
+check('1.eat and 2.sleep are separate numbered items', () => {
+  assert.deepEqual(shape(parseRequirements('1.eat\n2.sleep')), ['1.|eat', '2.|sleep'])
+})
+
+check('1)eat keeps the closing parenthesis in the label', () => {
+  assert.deepEqual(shape(parseRequirements('1)eat')), ['1)|eat'])
+})
+
+check('2a.Grow and its spaced form name a lettered sub-item', () => {
+  for (const gap of ['', ' ']) {
+    const out = parseRequirements(`2. Plant grains\n2a.${gap}Grow barley\n2b.${gap}Grow oats`)
+    assert.deepEqual(shape(out), [
+      '2.|Plant grains', '  2a.|Grow barley', '  2b.|Grow oats',
+    ])
+  }
+})
+
+check('decimals keep their digits and continue a marked item', () => {
+  const out = parseRequirements('1. Compare\n2.5 miles\n3.14 is pi\n1.5x')
+  assert.deepEqual(shape(out), ['1.|Compare 2.5 miles 3.14 is pi 1.5x'])
+})
+
+check('abbreviations at the start of wrapped lines stay prose', () => {
+  const out = parseRequirements('1. Name a grain,\ne.g. barley,\ni.e. a cereal.')
+  assert.deepEqual(shape(out), ['1.|Name a grain, e.g. barley, i.e. a cereal.'])
+})
+
+check('a later compact marker keeps leading and wrapped prose together', () => {
+  const out = parseRequirements('Read\nthis first.\n1.eat\n  a snack.\n2.sleep')
+  assert.deepEqual(shape(out), ['|Read this first.', '1.|eat a snack.', '2.|sleep'])
+})
+
+check('eat, sleep and indented nap become a numbered list with a child', () => {
+  assert.deepEqual(shape(parseRequirements('eat\nsleep\n  nap')), [
+    '1.|eat', '2.|sleep', '  a.|nap',
+  ])
+})
+
+check('unmarked siblings resume their count after deeper indentation', () => {
+  const out = parseRequirements('Pack\n  Food\n    Rice\n    Oats\n  Water\nWalk\n  Rest\nHome')
+  assert.deepEqual(shape(out), [
+    '1.|Pack', '  a.|Food', '    (1)|Rice', '    (2)|Oats', '  b.|Water',
+    '2.|Walk', '  a.|Rest', '3.|Home',
+  ])
+})
+
+check('compact markers and automatic labels preserve the prose verbatim', () => {
+  const prose = 'Weigh  TWO banananas (1.5 kg)—then STOP!'
+  for (const line of [`  1.${prose}  `, `  ${prose}  `]) {
+    assert.deepEqual(shape(parseRequirements(line)), [`1.|${prose}`])
+  }
+})
+
 // -------------------------------------------------------------------- report ---
 
 for (const f of failures) console.error(`  ✗ ${f}`)

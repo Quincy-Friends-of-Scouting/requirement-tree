@@ -8,6 +8,12 @@ import type { Requirement, RequirementInput } from './tree.js'
  * alone. The AI path produces the same shape, so the editor and the PDF never
  * need to know which one ran.
  *
+ * Read "1.eat", "1)eat" and "2a.Grow" when a letter follows the punctuation.
+ * A numbered outline can wrap across lines, so keep its unmarked lines
+ * together even when the first marker comes later. A wholly unmarked checklist
+ * uses line breaks for items and indentation for children. Give its roots
+ * numbers, then alternate letters and parenthesized numbers below them.
+ *
  * ## How depth is decided
  *
  * The obvious design — map each marker style to a fixed depth, so "(a)" is
@@ -128,7 +134,14 @@ function readMarker(line: string): Marker | null {
     return marker(m, line, [{ style: 'letter', value: letterValue(m[1]) }])
   }
 
-  if ((m = /^(\d+)[.)]\s+/.exec(line))) {
+  // "2a. Grow" or "2a.Grow" names a lettered item, like "(2)(a) Grow".
+  if ((m = /^\d+([A-Za-z])\.(?:\s+|(?=\p{L}))/u.exec(line))) {
+    return marker(m, line, [{ style: 'letter', value: letterValue(m[1]) }])
+  }
+
+  // The space can be missing before a word, as in "1.eat". Requiring a
+  // letter in that case keeps the decimal point in "2.5 miles" with the prose.
+  if ((m = /^(\d+)[.)](?:\s+|(?=\p{L}))/u.exec(line))) {
     return marker(m, line, [{ style: 'arabic', value: Number(m[1]) }])
   }
 
@@ -206,10 +219,6 @@ interface Row {
   indent: number
 }
 
-/**
- * Join wrapped lines back onto their requirement. A line only starts a new
- * requirement if it carries a marker; anything else is continuation prose.
- */
 function toRows(input: string): Array<Row> {
   const rows: Array<Row> = []
 
@@ -220,18 +229,51 @@ function toRows(input: string): Array<Row> {
     const line = raw.trim()
     const found = readMarker(line)
 
-    if (found) {
-      rows.push({ marker: found, text: found.rest, indent })
-    } else if (rows.length) {
-      const prev = rows[rows.length - 1]
-      prev.text = `${prev.text} ${line}`.trim()
-    } else {
-      // Leading unnumbered prose — keep it as its own top-level item.
-      rows.push({ marker: null, text: line, indent })
-    }
+    rows.push({ marker: found, text: found?.rest ?? line, indent })
   }
 
   return rows
+}
+
+/** Rejoin wraps before using indentation as a hint in a marked outline. */
+function joinWrappedLines(lines: Array<Row>): Array<Row> {
+  const rows: Array<Row> = []
+  for (const line of lines) {
+    const prev = rows.at(-1)
+    if (!line.marker && prev) prev.text = `${prev.text} ${line.text}`.trim()
+    else rows.push(line)
+  }
+  return rows
+}
+
+/** Continue after z with aa, ab, and so on. */
+function letterLabel(position: number): string {
+  let label = '.'
+  while (position > 0) {
+    position -= 1
+    label = String.fromCharCode(97 + position % 26) + label
+    position = Math.floor(position / 26)
+  }
+  return label
+}
+
+function numberUnmarked(rows: Array<Row>): Array<RequirementInput> {
+  const roots: Array<RequirementInput> = []
+  const stack: Array<{ indent: number; node: RequirementInput }> = []
+  for (const row of rows) {
+    // The nearest preceding item with less indentation is the parent.
+    while (stack.length && stack[stack.length - 1].indent >= row.indent) stack.pop()
+    const siblings = stack.at(-1)?.node.children ?? roots
+    const position = siblings.length + 1
+    const depth = stack.length
+    let label = `${position}.`
+    if (depth % 2 === 1) label = letterLabel(position)
+    else if (depth > 0) label = `(${position})`
+    const node: RequirementInput = { label, text: row.text, children: [] }
+    siblings.push(node)
+    stack.push({ indent: row.indent, node })
+  }
+  return roots
 }
 
 /** An open list: what it is counting, how far it got, and where it sits. */
@@ -243,8 +285,9 @@ interface Level {
 }
 
 export function parseRequirements(input: string): Array<Requirement> {
-  const rows = toRows(stripAnnotations(input))
-  if (!rows.length) return []
+  const lines = toRows(stripAnnotations(input))
+  if (!lines.some((line) => line.marker)) return withIds(numberUnmarked(lines))
+  const rows = joinWrappedLines(lines)
 
   // Indentation is a tiebreaker, not a signal in its own right — plenty of
   // pasted text has none, and plenty has it wrong. It is only consulted to stop
