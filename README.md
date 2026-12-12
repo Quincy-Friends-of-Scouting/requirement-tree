@@ -116,6 +116,47 @@ priority, and putting the length target first makes it shed counts and
 cross-references to hit the target. The source comments record what each rule is
 holding back and at what measured rate.
 
+## Preparing rough text — `requirement-tree/prepare`
+
+Give your model the prompt, the rough text, and the structured-output schema.
+For “one, go to store then two eat a bananana and fifth, go to bed”, the
+prepared outline has three items. The second carries a spelling note and the
+third records that the speaker called it “fifth”. A standalone “then” stays
+in the prose, with a note if it suggests a split.
+
+```ts
+import {
+  prepareSystemPrompt, prepareJsonSchema, splitNotes, checkPrepared,
+  type PreparedNode,
+} from 'requirement-tree/prepare'
+
+const system = prepareSystemPrompt({ task: 'Prepare a grocery checklist for review.' })
+const schema = prepareJsonSchema() // defaults to three levels
+
+// Once your model returns its structured output:
+function preview(input: string, prepared: { requirements: PreparedNode[] }) {
+  const { tree, notes } = splitNotes(prepared)
+  return { tree, notes, report: checkPrepared(input, tree) }
+}
+```
+
+Each node has a required string `note`. Use an empty string when only the
+first word was capitalised or the item came back unchanged. `splitNotes` also
+accepts the requirements array directly. It returns a tree ready for
+`requirementListSchema` and the nonempty notes in outline order. Each note has a
+label and a zero-based path such as `0.1` for the first item's second child.
+
+Show `addedWords`, `removedWords` and `consumedNumbers` beside the notes before
+saving. The check strips the leading written marker from each input line and
+compares case-insensitive word counts against the tree's texts. An invented
+count appears in `addedWords`. A number missing from the output appears in
+`consumedNumbers`, whether the model treated it as a marker or dropped a count
+from the middle of a sentence. Review that list even when `ok` is true.
+
+`ok` requires empty `addedWords` and `removedWords` and a successful
+`roundTrips` check, which prints and reparses the tree to verify its labels,
+text and nesting. Call `prepareRules()` for the ordered rules on their own.
+
 ## Extending the node type
 
 Every operation is generic over your node type, so fields you add survive:
