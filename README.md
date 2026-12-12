@@ -12,8 +12,7 @@ Resource: Misconceptions and Benefits of Fire (video)
 (b) Fish and wildlife habitat enhancement
 ```
 
-`parseRequirements` recovers the structure from the numbering alone, without
-touching a word of the prose:
+`parseRequirements` recovers the structure without touching a word of the prose:
 
 ```ts
 import { parseRequirements, toText } from 'requirement-tree'
@@ -29,7 +28,10 @@ toText(tree)
 ## What the parser handles
 
 - **Marker styles** — `1.` `1)` `a.` `a)` `(a)` `(1)` `i.` `(5)(a)`, plus
-  `Option A—` word markers.
+  `Option A—` word markers. A number can run straight into a word after its
+  punctuation (`1.eat`, `1)eat`). The same goes for a lettered sub-item such
+  as `2a. Grow` or `2a.Grow`. The next character must be a letter when the
+  space is missing, so `2.5 miles` keeps its decimal point.
 - **Depth comes from sequence, not from a fixed table of styles.** Real
   outlines reuse their alphabet rather than inventing a style per level, so
   every line asks *does this continue a list that is already open?* — `(b)`
@@ -53,14 +55,20 @@ toText(tree)
 - **`Option A—` is a marker.** Sources use it where a branch group would
   otherwise collide with the lettered items inside each branch. The separator
   is required, so `Option A is cheaper…` stays prose.
-- **Wrapped lines** rejoin the requirement above them, so text that broke across
-  lines in the source comes back as one requirement.
+- **Wrapped lines in a marked outline** rejoin the requirement above them, so
+  text that broke across lines in the source comes back as one requirement.
+- **Wholly unmarked text** stays one item with an empty label by default, so a
+  caller can flag a missing marker in an official requirement. For a checklist,
+  use `parseRequirements(text, { numberUnmarked: true })` to number each
+  top-level line. Indent a line to make it a child of the closest item above
+  with less indentation. Children count `a.`, `b.`, `c.`, and deeper levels
+  alternate parenthesized numbers and letters. Each parent's count starts fresh.
 - **Annotation lines are dropped.** Pasted handbook text carries `Resource: …`
   links under many items; they are reading material, not requirements. A line
   needs both the keyword and a colon, and markers are read first — so
   `(a) Resources: name three` is kept, and `Resources are limited…` is kept.
   Available separately as `stripAnnotations` if you want the cleaned text.
-- **Indentation is a tiebreaker**, never a requirement — unindented text parses
+- **Indentation in a marked outline is a tiebreaker** — unindented text parses
   from markers alone. It only settles what markers genuinely cannot: a list
   that restarts at `(a)` where a level already exists, and which of two lists
   open at the same letter an incoming `(c)` belongs to.
