@@ -57,10 +57,12 @@ toText(tree)
   is required, so `Option A is cheaper…` stays prose.
 - **Wrapped lines in a marked outline** rejoin the requirement above them, so
   text that broke across lines in the source comes back as one requirement.
-- **A checklist with no markers anywhere** gets one number per top-level line.
-  Indent a line to make it a child of the closest item above with less
-  indentation. Children count `a.`, `b.`, `c.`, and deeper levels alternate
-  parenthesized numbers and letters. Each parent's count starts fresh.
+- **Wholly unmarked text** stays one item with an empty label by default, so a
+  caller can flag a missing marker in an official requirement. For a checklist,
+  use `parseRequirements(text, { numberUnmarked: true })` to number each
+  top-level line. Indent a line to make it a child of the closest item above
+  with less indentation. Children count `a.`, `b.`, `c.`, and deeper levels
+  alternate parenthesized numbers and letters. Each parent's count starts fresh.
 - **Annotation lines are dropped.** Pasted handbook text carries `Resource: …`
   links under many items; they are reading material, not requirements. A line
   needs both the keyword and a colon, and markers are read first — so

@@ -431,6 +431,16 @@ check('2a.Grow and its spaced form name a lettered sub-item', () => {
   }
 })
 
+check('a new compound number restarts the letter group at the same depth', () => {
+  const out = parseRequirements('1a. one\n1b. two\n2a. three\n2b. four')
+  assert.deepEqual(shape(out), ['1a.|one', '1b.|two', '2a.|three', '2b.|four'])
+})
+
+check('compound markers nest under their open numbered item', () => {
+  const out = parseRequirements('1. A\n1a. x\n2. B\n2a. y')
+  assert.deepEqual(shape(out), ['1.|A', '  1a.|x', '2.|B', '  2a.|y'])
+})
+
 check('decimals keep their digits and continue a marked item', () => {
   const out = parseRequirements('1. Compare\n2.5 miles\n3.14 is pi\n1.5x')
   assert.deepEqual(shape(out), ['1.|Compare 2.5 miles 3.14 is pi 1.5x'])
@@ -442,18 +452,33 @@ check('abbreviations at the start of wrapped lines stay prose', () => {
 })
 
 check('a later compact marker keeps leading and wrapped prose together', () => {
-  const out = parseRequirements('Read\nthis first.\n1.eat\n  a snack.\n2.sleep')
-  assert.deepEqual(shape(out), ['|Read this first.', '1.|eat a snack.', '2.|sleep'])
+  const input = 'Read\nthis first.\n1.eat\n  a snack.\n2.sleep'
+  for (const numberUnmarked of [false, true]) {
+    const out = parseRequirements(input, { numberUnmarked })
+    assert.deepEqual(shape(out), ['|Read this first.', '1.|eat a snack.', '2.|sleep'])
+  }
+})
+
+check('an unmarked checklist keeps an empty label by default', () => {
+  const out = parseRequirements('eat\nsleep\n  nap')
+  assert.deepEqual(shape(out), ['|eat sleep nap'])
+})
+
+check('a wholly unmarked paragraph rejoins its wrapped lines by default', () => {
+  const out = parseRequirements('Explain why\nfire matters\nin forests.')
+  assert.deepEqual(shape(out), ['|Explain why fire matters in forests.'])
 })
 
 check('eat, sleep and indented nap become a numbered list with a child', () => {
-  assert.deepEqual(shape(parseRequirements('eat\nsleep\n  nap')), [
+  const out = parseRequirements('eat\nsleep\n  nap', { numberUnmarked: true })
+  assert.deepEqual(shape(out), [
     '1.|eat', '2.|sleep', '  a.|nap',
   ])
 })
 
 check('unmarked siblings resume their count after deeper indentation', () => {
-  const out = parseRequirements('Pack\n  Food\n    Rice\n    Oats\n  Water\nWalk\n  Rest\nHome')
+  const input = 'Pack\n  Food\n    Rice\n    Oats\n  Water\nWalk\n  Rest\nHome'
+  const out = parseRequirements(input, { numberUnmarked: true })
   assert.deepEqual(shape(out), [
     '1.|Pack', '  a.|Food', '    (1)|Rice', '    (2)|Oats', '  b.|Water',
     '2.|Walk', '  a.|Rest', '3.|Home',
@@ -463,7 +488,8 @@ check('unmarked siblings resume their count after deeper indentation', () => {
 check('compact markers and automatic labels preserve the prose verbatim', () => {
   const prose = 'Weigh  TWO banananas (1.5 kg)—then STOP!'
   for (const line of [`  1.${prose}  `, `  ${prose}  `]) {
-    assert.deepEqual(shape(parseRequirements(line)), [`1.|${prose}`])
+    const out = parseRequirements(line, { numberUnmarked: true })
+    assert.deepEqual(shape(out), [`1.|${prose}`])
   }
 })
 

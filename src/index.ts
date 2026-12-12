@@ -6,7 +6,7 @@
  * "i."), joins wrapped lines, and drops the "Resource: …" annotation lines that
  * pasted handbook text carries. Nothing here touches the wording.
  */
-export { parseRequirements, stripAnnotations } from './parse.js'
+export { parseRequirements, stripAnnotations, type ParseOptions } from './parse.js'
 
 export {
   // types

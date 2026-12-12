@@ -10,9 +10,12 @@ import type { Requirement, RequirementInput } from './tree.js'
  *
  * Read "1.eat", "1)eat" and "2a.Grow" when a letter follows the punctuation.
  * A numbered outline can wrap across lines, so keep its unmarked lines
- * together even when the first marker comes later. A wholly unmarked checklist
- * uses line breaks for items and indentation for children. Give its roots
- * numbers, then alternate letters and parenthesized numbers below them.
+ * together even when the first marker comes later. By default, wholly
+ * unmarked text stays one item with an empty label so callers can flag a
+ * missing marker in official text. With `{ numberUnmarked: true }`, a wholly
+ * unmarked checklist uses line breaks for items and indentation for children.
+ * Root items count from 1. Below them, levels alternate letters and
+ * parenthesized numbers.
  *
  * ## How depth is decided
  *
@@ -56,6 +59,8 @@ type Style = 'arabic' | 'paren-arabic' | 'letter' | 'roman' | 'option'
 interface Candidate {
   style: Style
   value: number
+  /** The numbered item named by a marker such as "2a.". */
+  compoundNumber?: number
 }
 
 interface Marker {
@@ -135,8 +140,10 @@ function readMarker(line: string): Marker | null {
   }
 
   // "2a. Grow" or "2a.Grow" names a lettered item, like "(2)(a) Grow".
-  if ((m = /^\d+([A-Za-z])\.(?:\s+|(?=\p{L}))/u.exec(line))) {
-    return marker(m, line, [{ style: 'letter', value: letterValue(m[1]) }])
+  if ((m = /^(\d+)([A-Za-z])\.(?:\s+|(?=\p{L}))/u.exec(line))) {
+    return marker(m, line, [
+      { style: 'letter', value: letterValue(m[2]), compoundNumber: Number(m[1]) },
+    ])
   }
 
   // The space can be missing before a word, as in "1.eat". Requiring a
@@ -280,13 +287,25 @@ function numberUnmarked(rows: Array<Row>): Array<RequirementInput> {
 interface Level {
   style: Style
   last: number
+  /** A bare letter can continue the group opened by "2a.". */
+  compoundNumber?: number
   indent: number
   node: RequirementInput
 }
 
-export function parseRequirements(input: string): Array<Requirement> {
+export interface ParseOptions {
+  /** Number and nest wholly unmarked checklists. Defaults to false. */
+  numberUnmarked?: boolean
+}
+
+export function parseRequirements(
+  input: string,
+  options?: ParseOptions,
+): Array<Requirement> {
   const lines = toRows(stripAnnotations(input))
-  if (!lines.some((line) => line.marker)) return withIds(numberUnmarked(lines))
+  if (options?.numberUnmarked && !lines.some((line) => line.marker)) {
+    return withIds(numberUnmarked(lines))
+  }
   const rows = joinWrappedLines(lines)
 
   // Indentation is a tiebreaker, not a signal in its own right — plenty of
@@ -318,6 +337,8 @@ export function parseRequirements(input: string): Array<Requirement> {
       stack[depth] = {
         style: candidate.style,
         last: candidate.value,
+        compoundNumber: candidate.compoundNumber ??
+          (candidate.style === 'letter' ? stack[depth]?.compoundNumber : undefined),
         indent: row.indent,
         node,
       }
@@ -327,6 +348,24 @@ export function parseRequirements(input: string): Array<Requirement> {
     const deepest = (test: (level: Level) => boolean) => {
       for (let i = stack.length - 1; i >= 0; i -= 1) if (test(stack[i])) return i
       return -1
+    }
+
+    // "2a." names its parent if "2." is open. Without that parent, a change
+    // from "1b." to "2a." starts another group alongside the first.
+    const compound = row.marker.candidates[0]
+    if (compound.compoundNumber !== undefined) {
+      const parent = deepest(
+        (l) => l.style === 'arabic' && l.last === compound.compoundNumber,
+      )
+      if (parent >= 0) {
+        place(parent + 1, compound)
+        continue
+      }
+      const group = deepest((l) => l.compoundNumber !== undefined)
+      if (group >= 0 && stack[group].compoundNumber !== compound.compoundNumber) {
+        place(group, compound)
+        continue
+      }
     }
 
     // 1. Does any reading continue a list that is already open?
