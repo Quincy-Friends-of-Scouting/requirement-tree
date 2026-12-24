@@ -116,7 +116,8 @@ function marker(
   }
 }
 
-function readMarker(line: string): Marker | null {
+/** Shared with prepare's word check so both recognize the same written labels. */
+export function readMarker(line: string): Marker | null {
   let m: RegExpExecArray | null
 
   // "(5)(a)" — a compound marker naming its own path. The last group is the
