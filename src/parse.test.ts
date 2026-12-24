@@ -493,6 +493,50 @@ check('compact markers and automatic labels preserve the prose verbatim', () => 
   }
 })
 
+// --------------------------------------------------------- repeated markers ---
+
+check('a list numbered 1. 1. 1. is flat and counts up', () => {
+  const out = parseRequirements('1. Rake\n1. Hoe\n1. Water')
+  assert.deepEqual(shape(out), ['1.|Rake', '2.|Hoe', '3.|Water'])
+})
+
+check('a 2. after three 1. lines carries on as 4.', () => {
+  const out = parseRequirements('1. Rake\n1. Hoe\n1. Water\n2. Weed\n3. Rest')
+  assert.deepEqual(shape(out), ['1.|Rake', '2.|Hoe', '3.|Water', '4.|Weed', '5.|Rest'])
+})
+
+check('repeated parts are siblings in every marker style', () => {
+  for (const [marker, expected] of [
+    ['a.', ['a.', 'b.', 'c.', 'd.']],
+    ['(A)', ['(A)', '(B)', '(C)', '(D)']],
+    ['(1)', ['(1)', '(2)', '(3)', '(4)']],
+    ['i.', ['i.', 'ii.', 'iii.', 'iv.']],
+    ['1a.', ['1a.', '1b.', '1c.', '1d.']],
+    ['Option A:', ['Option A:', 'Option B:', 'Option C:', 'Option D:']],
+  ] as const) {
+    const lines = ['Rake', 'Hoe', 'Water', 'Weed'].map((text) => `${marker} ${text}`)
+    const out = parseRequirements(`1. Do these:\n${lines.join('\n')}`)
+    assert.deepEqual(out.map((n) => n.children.map((c) => c.label)), [expected], marker)
+  }
+})
+
+check('indented parts do not stop the numbered items above them counting', () => {
+  const out = parseRequirements('1. Tools\n  a. Rake\n  a. Hoe\n1. Plants\n  a. Bean\n2. Rest')
+  assert.deepEqual(shape(out), [
+    '1.|Tools', '  a.|Rake', '  b.|Hoe', '2.|Plants', '  a.|Bean', '3.|Rest',
+  ])
+})
+
+check('the same marker indented deeper is still a part', () => {
+  const out = parseRequirements('1. Tools\n  1. Rake\n  2. Hoe\n2. Plants')
+  assert.deepEqual(shape(out), ['1.|Tools', '  1.|Rake', '  2.|Hoe', '2.|Plants'])
+})
+
+check('a repeat later in a list keeps the number it was written with', () => {
+  const out = parseRequirements('1. Rake\n2. Hoe\n2. Water\n3. Weed')
+  assert.deepEqual(shape(out), ['1.|Rake', '2.|Hoe', '2.|Water', '3.|Weed'])
+})
+
 // -------------------------------------------------------------------- report ---
 
 for (const f of failures) console.error(`  ✗ ${f}`)
