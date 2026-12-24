@@ -39,6 +39,10 @@ import type { Requirement, RequirementInput } from './tree.js'
  * - It starts a sequence ("(a)", "(1)", "1.") — it opens a *new* level under
  *   the current item. The "(a)" at depth 3 above is a start, not a return to
  *   depth 1, because depth 2 had just reached "(2)".
+ * - It repeats the starting marker just above it, at the same indent ("1." after
+ *   "1.") — it is the next item of that list. Lists copied from editors often
+ *   write every line as "1.", so the label is renumbered: "1. 1. 1. 2." reads
+ *   as 1, 2, 3, 4.
  * - Neither — it joins the nearest open level using the same style.
  *
  * Sequence position also settles the "i." problem for free. That marker is both
@@ -254,14 +258,38 @@ function joinWrappedLines(lines: Array<Row>): Array<Row> {
 }
 
 /** Continue after z with aa, ab, and so on. */
-function letterLabel(position: number): string {
-  let label = '.'
+function letters(position: number): string {
+  let label = ''
   while (position > 0) {
     position -= 1
     label = String.fromCharCode(97 + position % 26) + label
     position = Math.floor(position / 26)
   }
   return label
+}
+
+function roman(value: number): string {
+  let label = ''
+  for (const [text, size] of [
+    ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10],
+    ['ix', 9], ['v', 5], ['iv', 4], ['i', 1],
+  ] as const) {
+    while (value >= size) {
+      label += text
+      value -= size
+    }
+  }
+  return label
+}
+
+/** Swap a marker's own position, keeping its punctuation, case and any path. */
+function relabel(label: string, style: Style, position: number): string {
+  return label.replace(/(\d+|[a-z]+)([^\da-z]*)$/i, (_, old: string, end: string) => {
+    let next = String(position)
+    if (style === 'roman') next = roman(position)
+    else if (style === 'letter' || style === 'option') next = letters(position)
+    return (old === old.toUpperCase() ? next.toUpperCase() : next) + end
+  })
 }
 
 function numberUnmarked(rows: Array<Row>): Array<RequirementInput> {
@@ -274,7 +302,7 @@ function numberUnmarked(rows: Array<Row>): Array<RequirementInput> {
     const position = siblings.length + 1
     const depth = stack.length
     let label = `${position}.`
-    if (depth % 2 === 1) label = letterLabel(position)
+    if (depth % 2 === 1) label = `${letters(position)}.`
     else if (depth > 0) label = `(${position})`
     const node: RequirementInput = { label, text: row.text, children: [] }
     siblings.push(node)
@@ -286,7 +314,12 @@ function numberUnmarked(rows: Array<Row>): Array<RequirementInput> {
 /** An open list: what it is counting, how far it got, and where it sits. */
 interface Level {
   style: Style
+  /** The position its latest marker was written with. */
   last: number
+  /** The position that marker is shown with; ahead of `last` after a repeat. */
+  shown: number
+  /** The latest marker exactly as written. */
+  source: string
   /** A bare letter can continue the group opened by "2a.". */
   compoundNumber?: number
   indent: number
@@ -331,12 +364,33 @@ export function parseRequirements(
       continue
     }
 
+    const source = row.marker.label
+
+    /** The list's starting marker written again, as in "1. 1. 1.". */
+    const repeats = (l: Level, candidate: Candidate) =>
+      candidate.value === 1 &&
+      l.style === candidate.style &&
+      l.source === source &&
+      l.indent === row.indent
+
     const place = (depth: number, candidate: Candidate) => {
+      const list = stack[depth]
+      let shown = candidate.value
+      if (
+        list?.style === candidate.style &&
+        (candidate.compoundNumber ?? list.compoundNumber) === list.compoundNumber &&
+        (list.shown > list.last || repeats(list, candidate))
+      ) {
+        shown = Math.max(candidate.value + list.shown - list.last, list.shown + 1)
+        node.label = relabel(source, candidate.style, shown)
+      }
       if (depth === 0) roots.push(node)
       else stack[depth - 1].node.children.push(node)
       stack[depth] = {
         style: candidate.style,
         last: candidate.value,
+        shown,
+        source,
         compoundNumber: candidate.compoundNumber ??
           (candidate.style === 'letter' ? stack[depth]?.compoundNumber : undefined),
         indent: row.indent,
@@ -397,6 +451,13 @@ export function parseRequirements(
     const candidate = row.marker.candidates[row.marker.candidates.length - 1]
 
     if (candidate.value === 1) {
+      // Only the innermost list counts here. Without indentation, "(a)" after
+      // "(2)" starts a deeper list even when an outer one also began "(a)".
+      const innermost = stack.at(-1)
+      if (innermost && repeats(innermost, candidate)) {
+        place(stack.length - 1, candidate)
+        continue
+      }
       // A sequence start normally opens a level. The exception is a list that
       // restarts at the same indent as one already open, which indentation —
       // when the source has any — is the only way to tell apart.
